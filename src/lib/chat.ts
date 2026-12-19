@@ -129,16 +129,24 @@ export async function listChatThreads(actor: ChatActor): Promise<ChatThreadDto[]
 
   const ids = threads.map((thread) => thread.id);
   const previews = new Map<string, string>();
+  const fromPatient = new Map<string, boolean>();
   const unread = new Map<string, number>();
   if (ids.length > 0) {
     const latest = await prisma.chatMessage.findMany({
       where: { threadId: { in: ids } },
       orderBy: { createdAt: "desc" },
       distinct: ["threadId"],
-      select: { threadId: true, body: true },
+      select: { threadId: true, body: true, senderKind: true },
     });
-    for (const row of latest) previews.set(row.threadId, row.body);
+    for (const row of latest) {
+      previews.set(row.threadId, row.body);
+      fromPatient.set(row.threadId, row.senderKind === "patient");
+    }
 
+    const ownFilter =
+      actor.kind === "staff"
+        ? Prisma.sql`AND NOT (m.senderKind = 'staff' AND m.staffName = ${actor.name})`
+        : Prisma.sql`AND NOT (m.senderKind = 'patient' AND m.patientId = ${actor.id})`;
     const counts = await prisma.$queryRaw<Array<{ threadId: string; n: number | bigint }>>(
       Prisma.sql`
         SELECT m.threadId as threadId, COUNT(*) as n
@@ -147,6 +155,7 @@ export async function listChatThreads(actor: ChatActor): Promise<ChatThreadDto[]
           ON r.threadId = m.threadId AND r.readerKey = ${readerKey(actor)}
         WHERE m.threadId IN (${Prisma.join(ids)})
           AND m.createdAt > COALESCE(r.readAt, '1970-01-01')
+          ${ownFilter}
         GROUP BY m.threadId
       `
     );
@@ -160,6 +169,7 @@ export async function listChatThreads(actor: ChatActor): Promise<ChatThreadDto[]
     preview: (previews.get(thread.id) ?? "").slice(0, 80),
     updatedAt: thread.updatedAt.toISOString(),
     unread: unread.get(thread.id) ?? 0,
+    lastFromPatient: fromPatient.get(thread.id) ?? false,
     memberCount: thread._count.members,
   }));
 }

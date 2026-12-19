@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { MessageCircle, Send, UserPlus, Users, X } from "lucide-react";
 import { chatTime } from "@/lib/chat-format";
 import {
@@ -25,8 +26,10 @@ type OpenThread = {
 };
 
 export function ClinicChatPanel() {
+  const params = useSearchParams();
+  const requestedThread = params.get("thread");
   const [threads, setThreads] = useState<ChatThreadDto[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(requestedThread);
   const [openThread, setOpenThread] = useState<OpenThread | null>(null);
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
   const [draft, setDraft] = useState("");
@@ -59,6 +62,10 @@ export function ClinicChatPanel() {
     setOpenThread(data.thread);
     setMessages(data.messages ?? []);
   }, []);
+
+  useEffect(() => {
+    if (requestedThread) setOpenId(requestedThread);
+  }, [requestedThread]);
 
   useEffect(() => {
     void loadThreads();

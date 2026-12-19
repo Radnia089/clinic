@@ -7,6 +7,7 @@ export type ChatThreadDto = {
   preview: string;
   updatedAt: string;
   unread: number;
+  lastFromPatient: boolean;
   memberCount: number;
 };
 

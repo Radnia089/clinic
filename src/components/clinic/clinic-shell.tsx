@@ -5,6 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ClinicLogo } from "@/components/brand/clinic-logo";
 import {
+  ChatUnreadBadge,
+  ClinicChatToast,
+  useClinicChatAlerts,
+} from "@/components/clinic/clinic-chat-alert";
+import {
   LayoutDashboard,
   Users,
   Wallet,
@@ -160,6 +165,7 @@ export function ClinicShell({
   const visibleManagementLinks = managementLinks.filter(
     (link) => !("managerOnly" in link && link.managerOnly) || isManager
   );
+  const { unread, notice, dismiss } = useClinicChatAlerts();
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -243,7 +249,10 @@ export function ClinicShell({
                         )}
                       >
                         <Icon className="size-4" />
-                        {link.label}
+                        <span className="min-w-0 flex-1">{link.label}</span>
+                        {link.href === "/clinic/chat" ? (
+                          <ChatUnreadBadge count={unread} />
+                        ) : null}
                       </Link>
                     </li>
                   );
@@ -283,6 +292,18 @@ export function ClinicShell({
                 <h1 className="text-lg font-extrabold text-brand">کلینیک رژیم درمانی تندیس</h1>
               </div>
               <div className="flex items-center gap-2">
+                <Link
+                  href="/clinic/chat"
+                  aria-label="گفتگو"
+                  className="relative flex size-9 items-center justify-center rounded-full bg-white text-brand shadow-sm"
+                >
+                  <MessageCircle className="size-4" />
+                  {unread > 0 ? (
+                    <span className="absolute -left-1 -top-1">
+                      <ChatUnreadBadge count={unread} light />
+                    </span>
+                  ) : null}
+                </Link>
                 <span className="rounded-full bg-[#E8F2EA] px-3 py-1 text-xs font-medium text-brand">
                   نسخه {version}
                 </span>
@@ -302,13 +323,16 @@ export function ClinicShell({
                   key={link.href}
                   href={link.href}
                   className={cn(
-                    "whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium",
+                    "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium",
                     isActive(pathname, link.href)
                       ? "bg-brand text-white"
                       : "bg-white text-muted-foreground"
                   )}
                 >
                   {link.short ?? link.label}
+                  {link.href === "/clinic/chat" ? (
+                    <ChatUnreadBadge count={unread} light />
+                  ) : null}
                 </Link>
               ))}
             </div>
@@ -329,6 +353,7 @@ export function ClinicShell({
           </main>
         </div>
       </div>
+      {notice ? <ClinicChatToast notice={notice} onDismiss={dismiss} /> : null}
     </div>
   );
 }

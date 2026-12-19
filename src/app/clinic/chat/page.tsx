@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { PageHeader } from "@/components/clinic/page-header";
 import { ClinicChatPanel } from "@/components/clinic/clinic-chat-panel";
 import { requireStaffPage } from "@/lib/auth";
@@ -13,7 +14,9 @@ export default async function ClinicChatPage() {
         title="گفتگو"
         description="پیام خصوصی مشتریان و گروه‌ها را ببینید و جواب بدهید."
       />
-      <ClinicChatPanel />
+      <Suspense fallback={null}>
+        <ClinicChatPanel />
+      </Suspense>
     </div>
   );
 }
