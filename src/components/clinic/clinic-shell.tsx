@@ -21,6 +21,7 @@ import {
   BookMarked,
   Headphones,
   Info,
+  MessageCircle,
   Smartphone,
   FileSpreadsheet,
   FileUp,
@@ -40,6 +41,12 @@ const receptionLinks = [
 ];
 
 const managementLinks = [
+  {
+    href: "/clinic/chat",
+    label: "گفتگو",
+    icon: MessageCircle,
+    short: "گفتگو",
+  },
   { href: "/clinic", label: "داشبورد", icon: LayoutDashboard, short: "مدیریت" },
   { href: "/clinic/reminders", label: "پیامک و تبلیغات", icon: MessageSquare, short: "پیامک" },
   {

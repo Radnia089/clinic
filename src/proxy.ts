@@ -5,6 +5,7 @@ import { AUTH_COOKIE, decodeSession } from "@/lib/auth-shared";
 function isPublicApi(method: string, pathname: string) {
   if (pathname.startsWith("/api/patient-auth/")) return true;
   if (pathname === "/api/support-tickets") return true;
+  if (pathname.startsWith("/api/chat")) return true;
   if (method === "POST" && pathname === "/api/auth/login") return true;
   if (method === "POST" && pathname === "/api/auth/logout") return true;
   if (method === "GET" && pathname === "/api/auth/me") return true;

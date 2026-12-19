@@ -11,6 +11,7 @@ import {
   Video,
   MapPin,
   Info,
+  MessageCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ClinicLogo } from "@/components/brand/clinic-logo";
@@ -20,6 +21,7 @@ import { PatientProgressScreen } from "@/components/patient/patient-progress";
 import { PatientInstagramLink } from "@/components/patient/patient-instagram-link";
 import { PatientNotificationBell } from "@/components/patient/patient-notification-bell";
 import { PatientPushPrompt } from "@/components/patient/patient-push-prompt";
+import { PatientChatLink } from "@/components/patient/patient-chat-link";
 import { PatientSupportLink } from "@/components/patient/patient-support-link";
 import { PatientUserMenu } from "@/components/patient/patient-user-menu";
 import { PromoBannerSlider } from "@/components/patient/promo-banner-slider";
@@ -207,6 +209,7 @@ export function PatientHomeScreen({
             </p>
           </div>
           <div className="flex items-start gap-1.5">
+            <PatientChatLink />
             <PatientSupportLink />
             <PatientClubLink />
             <PatientInstagramLink />
@@ -300,9 +303,10 @@ export function PatientHomeScreen({
       )}
 
       <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-[430px] border-t border-black/5 bg-white/95 px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
-        <ul className="grid grid-cols-4">
+        <ul className="grid grid-cols-5">
           {[
             { id: "home", label: "خانه", icon: Home, href: undefined as string | undefined },
+            { id: "chat", label: "گفتگو", icon: MessageCircle, href: "/patient/chat" },
             { id: "magazine", label: "مجله", icon: BookOpen, href: "/patient/magazine" },
             { id: "progress", label: "پیشرفت", icon: BarChart3, href: undefined },
             {

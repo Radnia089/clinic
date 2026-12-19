@@ -65,6 +65,9 @@ model Patient {
   inboxReads         InboxRead[]
   smsLogs            SmsLog[]
   pushSubscriptions  PushSubscription[]
+  chatThreads        ChatThread[]
+  chatMemberships    ChatMember[]
+  chatMessages       ChatMessage[]
 
   @@index([phone])
   @@index([source])
@@ -327,6 +330,62 @@ model InboxRead {
 
   @@unique([patientId, messageId])
   @@index([patientId])
+}
+
+model ChatThread {
+  id        String   @id @default(cuid())
+  kind      String
+  title     String   @default("")
+  patientId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  patient  Patient?      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  members  ChatMember[]
+  messages ChatMessage[]
+  reads    ChatRead[]
+
+  @@unique([patientId])
+  @@index([updatedAt])
+}
+
+model ChatMember {
+  id        String   @id @default(cuid())
+  threadId  String
+  patientId String
+  createdAt DateTime @default(now())
+
+  thread  ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  patient Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, patientId])
+  @@index([patientId])
+}
+
+model ChatMessage {
+  id         String   @id @default(cuid())
+  threadId   String
+  body       String
+  senderKind String
+  patientId  String?
+  staffName  String   @default("")
+  createdAt  DateTime @default(now())
+
+  thread  ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  patient Patient?   @relation(fields: [patientId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, createdAt])
+}
+
+model ChatRead {
+  id        String   @id @default(cuid())
+  threadId  String
+  readerKey String
+  readAt    DateTime @default(now())
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, readerKey])
 }
 
 model SupportTicket {
