@@ -51,7 +51,7 @@ Image tags (always includes an immutable `sha-<short>` companion):
 | Manual run | value you enter (default `prod`), `sha-…` |
 
 Builds also attach OCI labels, SBOM, and SLSA provenance. Markdown-only and
-`android-patient/**` changes do not trigger a rebuild.
+`android-patient/**` or `android-clinic/**` changes do not trigger a rebuild.
 
 On the server keep `APP_TAG=prod` and `docker compose pull` after each publish.
 

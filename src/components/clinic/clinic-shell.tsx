@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ClinicLogo } from "@/components/brand/clinic-logo";
+import { ClinicAppDownload } from "@/components/clinic/clinic-app-download";
 import {
   ChatUnreadBadge,
   ClinicChatToast,
@@ -261,10 +262,12 @@ export function ClinicShell({
             </div>
           </nav>
 
+          <ClinicAppDownload className="mt-4" />
+
           <button
             type="button"
             onClick={logout}
-            className="mt-4 flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm text-muted-foreground transition hover:text-brand"
+            className="mt-2 flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm text-muted-foreground transition hover:text-brand"
           >
             <LogOut className="size-4" />
             خروج از حساب
@@ -318,6 +321,7 @@ export function ClinicShell({
             </div>
 
             <div className="mt-3 flex gap-2 overflow-x-auto pb-1 md:hidden">
+              <ClinicAppDownload compact />
               {[...receptionLinks, ...visibleManagementLinks].map((link) => (
                 <Link
                   key={link.href}
