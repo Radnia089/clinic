@@ -8,14 +8,17 @@ export const CHAT_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 export const CHAT_IMAGE_STORE_BYTES = 320 * 1024;
 export const CHAT_IMAGE_HARD_BYTES = 400 * 1024;
 export const CHAT_PDF_MAX_BYTES = 700 * 1024;
+export const CHAT_VOICE_MAX_BYTES = 700 * 1024;
 export const CHAT_FILES_BUDGET_BYTES = 300 * 1024 * 1024;
+
+const VOICE_EXT = new Set(["webm", "ogg", "mp4", "m4a", "mp3"]);
 
 const FILE_ID = /^[a-f0-9]{24}$/;
 const REMOVED_NOTE = "فایل قدیمی به‌خاطر پر شدن فضا پاک شد.";
 
 export type StoredChatFile = {
   id: string;
-  kind: "image" | "pdf";
+  kind: "image" | "pdf" | "voice";
   name: string;
   bytes: number;
 };
@@ -24,9 +27,27 @@ function chatFilesDir() {
   return path.join(process.cwd(), ".data", "chat-files");
 }
 
-export function chatFilePath(id: string, kind: string) {
+export function chatVoiceExt(name: string) {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  return VOICE_EXT.has(ext) ? ext : "webm";
+}
+
+export function chatFileContentType(kind: string, name: string) {
+  if (kind === "pdf") return "application/pdf";
+  if (kind === "voice") {
+    const ext = chatVoiceExt(name);
+    if (ext === "ogg") return "audio/ogg";
+    if (ext === "mp4" || ext === "m4a") return "audio/mp4";
+    if (ext === "mp3") return "audio/mpeg";
+    return "audio/webm";
+  }
+  return "image/jpeg";
+}
+
+export function chatFilePath(id: string, kind: string, name = "") {
   if (!FILE_ID.test(id)) return null;
-  const ext = kind === "pdf" ? "pdf" : kind === "image" ? "jpg" : null;
+  const ext =
+    kind === "pdf" ? "pdf" : kind === "image" ? "jpg" : kind === "voice" ? chatVoiceExt(name) : null;
   if (!ext) return null;
   return path.join(chatFilesDir(), `${id}.${ext}`);
 }
@@ -39,6 +60,25 @@ export function safeChatFileName(raw: string, fallback: string) {
 
 function looksLikePdf(bytes: Buffer) {
   return bytes.subarray(0, 5).toString("latin1") === "%PDF-";
+}
+
+function voiceKind(file: File, name: string, bytes: Buffer) {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  const mime = file.type.toLowerCase();
+  const webm = bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+  const ogg = bytes.subarray(0, 4).toString("latin1") === "OggS";
+  const mp4 = bytes.subarray(4, 8).toString("latin1") === "ftyp";
+  const mp3 =
+    bytes.subarray(0, 3).toString("latin1") === "ID3" ||
+    (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
+  if (webm || mime.includes("webm") || ext === "webm") return webm ? "webm" : null;
+  if (ogg || mime.includes("ogg") || ext === "ogg") return ogg ? "ogg" : null;
+  if (mp4 || mime.includes("mp4") || mime.includes("m4a") || ext === "mp4" || ext === "m4a") {
+    return mp4 ? (ext === "m4a" ? "m4a" : "mp4") : null;
+  }
+  if (mp3 || mime.includes("mpeg") || ext === "mp3") return mp3 ? "mp3" : null;
+  if (mime.startsWith("audio/")) return null;
+  return undefined;
 }
 
 async function shrinkChatJpeg(input: Buffer) {
@@ -63,11 +103,28 @@ export async function prepareChatUpload(file: File): Promise<
 > {
   if (file.size <= 0) return { error: "فایل خالی است." };
   if (file.size > CHAT_UPLOAD_MAX_BYTES) {
-    return { error: "فایل بزرگ است. عکس یا PDF کوچک‌تری بفرستید." };
+    return { error: "فایل بزرگ است. عکس، ویس یا PDF کوچک‌تری بفرستید." };
   }
 
   const input = Buffer.from(await file.arrayBuffer());
   const name = safeChatFileName(file.name, "file");
+  const voice = voiceKind(file, name, input);
+  if (voice === null) return { error: "این ویس خوانده نشد. دوباره ضبط کنید." };
+  if (voice) {
+    if (input.length > CHAT_VOICE_MAX_BYTES) {
+      return { error: "ویس باید حداکثر ۷۰۰ کیلوبایت باشد. پیام کوتاه‌تری ضبط کنید." };
+    }
+    return {
+      file: {
+        id: randomBytes(12).toString("hex"),
+        kind: "voice",
+        name: `voice.${voice}`,
+        bytes: input.length,
+      },
+      data: input,
+    };
+  }
+
   const pdf = file.type === "application/pdf" || /\.pdf$/i.test(name) || looksLikePdf(input);
 
   if (pdf) {
@@ -90,7 +147,7 @@ export async function prepareChatUpload(file: File): Promise<
     file.type.startsWith("image/") ||
     /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(name);
   if (!imageLike) {
-    return { error: "فقط عکس یا PDF می‌توانید بفرستید." };
+    return { error: "فقط عکس، ویس یا PDF می‌توانید بفرستید." };
   }
 
   try {
@@ -110,20 +167,20 @@ export async function prepareChatUpload(file: File): Promise<
 }
 
 export async function writeChatFile(stored: StoredChatFile, data: Buffer) {
-  const file = chatFilePath(stored.id, stored.kind);
+  const file = chatFilePath(stored.id, stored.kind, stored.name);
   if (!file) throw new Error("bad_chat_file");
   await mkdir(chatFilesDir(), { recursive: true });
   await writeFile(file, data);
 }
 
-export async function removeChatFile(id: string, kind: string) {
-  const file = chatFilePath(id, kind);
+export async function removeChatFile(id: string, kind: string, name = "") {
+  const file = chatFilePath(id, kind, name);
   if (!file) return;
   await unlink(file).catch(() => undefined);
 }
 
-export async function readChatFileBytes(id: string, kind: string) {
-  const file = chatFilePath(id, kind);
+export async function readChatFileBytes(id: string, kind: string, name = "") {
+  const file = chatFilePath(id, kind, name);
   if (!file) return null;
   try {
     return await readFile(file);
@@ -151,11 +208,12 @@ export async function makeRoomForChatFile(incomingBytes: number) {
         body: true,
         attachmentId: true,
         attachmentKind: true,
+        attachmentName: true,
         attachmentBytes: true,
       },
     });
     if (!row) return false;
-    await removeChatFile(row.attachmentId, row.attachmentKind);
+    await removeChatFile(row.attachmentId, row.attachmentKind, row.attachmentName);
     await prisma.chatMessage.update({
       where: { id: row.id },
       data: {
@@ -173,11 +231,11 @@ export async function makeRoomForChatFile(incomingBytes: number) {
 }
 
 export async function removeChatFiles(
-  files: Array<{ attachmentId: string; attachmentKind: string }>
+  files: Array<{ attachmentId: string; attachmentKind: string; attachmentName?: string }>
 ) {
   for (const file of files) {
     if (!file.attachmentId) continue;
-    await removeChatFile(file.attachmentId, file.attachmentKind);
+    await removeChatFile(file.attachmentId, file.attachmentKind, file.attachmentName ?? "");
   }
 }
 
@@ -199,7 +257,7 @@ export async function sweepOrphanChatFiles(minAgeMs = 60 * 60 * 1000) {
   );
   const now = Date.now();
   for (const name of names) {
-    const id = name.replace(/\.(jpg|pdf)$/i, "");
+    const id = name.replace(/\.(jpg|pdf|webm|ogg|mp4|m4a|mp3)$/i, "");
     if (!FILE_ID.test(id) || referenced.has(id)) continue;
     const file = path.join(dir, name);
     const info = await stat(file).catch(() => null);

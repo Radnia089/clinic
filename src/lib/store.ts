@@ -1327,7 +1327,7 @@ export async function deletePatient(id: string) {
 
   const doomedFiles = await prisma.chatMessage.findMany({
     where: { thread: { patientId: id }, attachmentId: { not: "" } },
-    select: { attachmentId: true, attachmentKind: true },
+    select: { attachmentId: true, attachmentKind: true, attachmentName: true },
   });
 
   const visits = await prisma.visit.findMany({

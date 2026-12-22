@@ -1,8 +1,10 @@
 package ir.tandisclinicyazd.patient
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -20,6 +22,7 @@ import android.widget.ProgressBar
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.button.MaterialButton
 
@@ -32,6 +35,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var retryButton: MaterialButton
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingWebPermission: PermissionRequest? = null
+
+    private val mediaPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            val request = pendingWebPermission
+            pendingWebPermission = null
+            if (request == null) return@registerForActivityResult
+            val allowed = request.resources.filter { resource ->
+                val permission = androidPermission(resource) ?: return@filter true
+                result[permission] == true ||
+                    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+            }
+            if (allowed.isEmpty()) request.deny() else request.grant(allowed.toTypedArray())
+        }
 
     private val startUrl: String
         get() = BuildConfig.PATIENT_APP_URL
@@ -175,8 +192,20 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPermissionRequest(request: PermissionRequest?) {
-                // نوتیفیکیشن وب از طریق مرورگر مدیریت می‌شود؛ درخواست‌های وب را در محدوده دامنه می‌پذیریم
-                request?.grant(request.resources)
+                if (request == null) return
+                val needed = request.resources.mapNotNull { androidPermission(it) }
+                    .filter {
+                        ContextCompat.checkSelfPermission(this@MainActivity, it) !=
+                            PackageManager.PERMISSION_GRANTED
+                    }
+                    .distinct()
+                if (needed.isEmpty()) {
+                    request.grant(request.resources)
+                    return
+                }
+                pendingWebPermission?.deny()
+                pendingWebPermission = request
+                mediaPermissionLauncher.launch(needed.toTypedArray())
             }
 
             override fun onShowFileChooser(
@@ -198,6 +227,14 @@ class MainActivity : AppCompatActivity() {
                     false
                 }
             }
+        }
+    }
+
+    private fun androidPermission(resource: String): String? {
+        return when (resource) {
+            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+            PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+            else -> null
         }
     }
 

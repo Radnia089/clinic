@@ -80,6 +80,7 @@ function previewText(body: string, attachmentKind: string) {
   const text = body.trim();
   if (text) return text;
   if (attachmentKind === "image") return "عکس";
+  if (attachmentKind === "voice") return "پیام صوتی";
   if (attachmentKind === "pdf") return "فایل PDF";
   return "";
 }
@@ -91,11 +92,23 @@ function attachmentDto(row: {
   attachmentBytes: number;
 }): ChatAttachmentDto | null {
   if (!row.attachmentId) return null;
-  if (row.attachmentKind !== "image" && row.attachmentKind !== "pdf") return null;
+  if (
+    row.attachmentKind !== "image" &&
+    row.attachmentKind !== "pdf" &&
+    row.attachmentKind !== "voice"
+  ) {
+    return null;
+  }
   return {
     id: row.attachmentId,
     kind: row.attachmentKind,
-    name: row.attachmentName || (row.attachmentKind === "pdf" ? "file.pdf" : "photo.jpg"),
+    name:
+      row.attachmentName ||
+      (row.attachmentKind === "pdf"
+        ? "file.pdf"
+        : row.attachmentKind === "voice"
+          ? "voice.webm"
+          : "photo.jpg"),
     bytes: row.attachmentBytes,
   };
 }
@@ -332,7 +345,7 @@ export async function sendChatMessage(
   try {
     await persistChatMessage(actor, threadId, parsed.body, stored);
   } catch (error) {
-    if (stored) await removeChatFile(stored.id, stored.kind);
+    if (stored) await removeChatFile(stored.id, stored.kind, stored.name);
     throw error;
   }
 
@@ -353,12 +366,24 @@ export async function readChatAttachment(actor: ChatActor, attachmentId: string)
   if (!message?.attachmentId) return null;
   const thread = await threadFor(actor, message.threadId);
   if (!thread) return null;
-  const bytes = await readChatFileBytes(message.attachmentId, message.attachmentKind);
+  const bytes = await readChatFileBytes(
+    message.attachmentId,
+    message.attachmentKind,
+    message.attachmentName
+  );
   if (!bytes) return null;
+  const kind =
+    message.attachmentKind === "pdf"
+      ? "pdf"
+      : message.attachmentKind === "voice"
+        ? "voice"
+        : "image";
   return {
     bytes,
-    kind: message.attachmentKind === "pdf" ? "pdf" : "image",
-    name: message.attachmentName || (message.attachmentKind === "pdf" ? "file.pdf" : "photo.jpg"),
+    kind,
+    name:
+      message.attachmentName ||
+      (kind === "pdf" ? "file.pdf" : kind === "voice" ? "voice.webm" : "photo.jpg"),
   } as const;
 }
 

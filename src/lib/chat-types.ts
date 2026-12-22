@@ -13,7 +13,7 @@ export type ChatThreadDto = {
 
 export type ChatAttachmentDto = {
   id: string;
-  kind: "image" | "pdf";
+  kind: "image" | "pdf" | "voice";
   name: string;
   bytes: number;
 };

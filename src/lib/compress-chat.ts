@@ -1,6 +1,8 @@
 const MAX_EDGE = 1600;
 const TARGET_BYTES = 700 * 1024;
 export const CHAT_PDF_CLIENT_BYTES = 700 * 1024;
+export const CHAT_VOICE_CLIENT_BYTES = 700 * 1024;
+export const CHAT_VOICE_MAX_SECONDS = 60;
 export const CHAT_UPLOAD_CLIENT_BYTES = 8 * 1024 * 1024;
 
 function looksLikeImage(file: File) {

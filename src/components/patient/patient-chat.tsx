@@ -94,15 +94,16 @@ export function PatientChatScreen() {
     }
   }
 
-  async function send() {
+  async function send(voice?: File) {
     if (!openId || sending) return;
-    const body = draft.trim();
-    if (!body && !file) return;
+    const body = voice ? "" : draft.trim();
+    const upload = voice ?? file;
+    if (!body && !upload) return;
     setSending(true);
     setError("");
     const payload = new FormData();
     payload.set("body", body);
-    if (file) payload.set("file", file);
+    if (upload) payload.set("file", upload);
     const res = await chatFetch(`/api/chat/threads/${openId}/messages`, {
       method: "POST",
       body: payload,
@@ -192,8 +193,11 @@ export function PatientChatScreen() {
               file={file}
               disabled={sending}
               tone="patient"
+              hasText={Boolean(draft.trim())}
               onFile={(next) => void chooseFile(next)}
               onClear={() => setFile(null)}
+              onVoice={(voice) => void send(voice)}
+              onError={setError}
             />
             <textarea
               value={draft}

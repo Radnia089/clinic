@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { chatActor, readChatAttachment } from "@/lib/chat";
+import { chatFileContentType } from "@/lib/chat-files";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -17,7 +18,7 @@ export async function GET(
   const encoded = encodeURIComponent(file.name);
   return new NextResponse(new Uint8Array(file.bytes), {
     headers: {
-      "Content-Type": file.kind === "pdf" ? "application/pdf" : "image/jpeg",
+      "Content-Type": chatFileContentType(file.kind, file.name),
       "Content-Disposition": `inline; filename*=UTF-8''${encoded}`,
       "Cache-Control": "private, max-age=3600",
       "X-Content-Type-Options": "nosniff",
