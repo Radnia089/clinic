@@ -363,18 +363,23 @@ model ChatMember {
 }
 
 model ChatMessage {
-  id         String   @id @default(cuid())
-  threadId   String
-  body       String
-  senderKind String
-  patientId  String?
-  staffName  String   @default("")
-  createdAt  DateTime @default(now())
+  id              String   @id @default(cuid())
+  threadId        String
+  body            String
+  senderKind      String
+  patientId       String?
+  staffName       String   @default("")
+  attachmentId    String   @default("")
+  attachmentKind  String   @default("")
+  attachmentName  String   @default("")
+  attachmentBytes Int      @default(0)
+  createdAt       DateTime @default(now())
 
   thread  ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
   patient Patient?   @relation(fields: [patientId], references: [id], onDelete: SetNull)
 
   @@index([threadId, createdAt])
+  @@index([attachmentId])
 }
 
 model ChatRead {

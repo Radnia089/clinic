@@ -11,6 +11,13 @@ export type ChatThreadDto = {
   memberCount: number;
 };
 
+export type ChatAttachmentDto = {
+  id: string;
+  kind: "image" | "pdf";
+  name: string;
+  bytes: number;
+};
+
 export type ChatMessageDto = {
   id: string;
   body: string;
@@ -18,6 +25,7 @@ export type ChatMessageDto = {
   senderName: string;
   mine: boolean;
   createdAt: string;
+  attachment: ChatAttachmentDto | null;
 };
 
 export type ChatMemberDto = {

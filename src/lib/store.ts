@@ -36,6 +36,7 @@ import {
   removeStoredUpload,
   sweepUnreferencedUploads,
 } from "@/lib/stored-upload";
+import { removeChatFiles, sweepOrphanChatFiles } from "@/lib/chat-files";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const LEGACY_JSON = path.join(DATA_DIR, "clinic-app.json");
@@ -1092,6 +1093,7 @@ async function compactStoredDisk() {
       }
       await sweepUnreferencedUploads(await referencedUploadText());
       await recompressStoredPhotos();
+      await sweepOrphanChatFiles();
     })().catch((error) => {
       compactPromise = null;
       console.error("[disk] compact failed", error);
@@ -1323,6 +1325,11 @@ export async function deletePatient(id: string) {
   });
   if (!existing) return false;
 
+  const doomedFiles = await prisma.chatMessage.findMany({
+    where: { thread: { patientId: id }, attachmentId: { not: "" } },
+    select: { attachmentId: true, attachmentKind: true },
+  });
+
   const visits = await prisma.visit.findMany({
     where: { patientId: id },
     select: { id: true },
@@ -1348,6 +1355,7 @@ export async function deletePatient(id: string) {
     prisma.patient.delete({ where: { id } }),
   ]);
 
+  await removeChatFiles(doomedFiles);
   await fs
     .rm(path.join(process.cwd(), ".data", "record-photos", id), {
       recursive: true,

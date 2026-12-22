@@ -5,7 +5,16 @@ import { prisma } from "@/lib/db";
 import { getCurrentPatient } from "@/lib/patient-auth";
 import { patientFullName } from "@/lib/types";
 import {
+  makeRoomForChatFile,
+  prepareChatUpload,
+  readChatFileBytes,
+  removeChatFile,
+  writeChatFile,
+  type StoredChatFile,
+} from "@/lib/chat-files";
+import {
   CHAT_ROLE_HEADER,
+  type ChatAttachmentDto,
   type ChatMemberDto,
   type ChatMessageDto,
   type ChatThreadDto,
@@ -57,14 +66,38 @@ function displayTitle(kind: string, title: string, actor: ChatActor) {
   return title.trim() || (kind === "direct" ? "گفتگوی خصوصی" : "گروه");
 }
 
-function cleanBody(value: unknown) {
+function cleanBody(value: unknown, allowEmpty = false) {
   const body = String(value ?? "")
     .replace(/\u0000/g, "")
     .replace(/\r\n/g, "\n")
     .trim();
-  if (!body) return { error: "پیام خالی است." } as const;
+  if (!body && !allowEmpty) return { error: "پیام خالی است." } as const;
   if (body.length > MAX_BODY) return { error: "پیام طولانی است." } as const;
   return { body } as const;
+}
+
+function previewText(body: string, attachmentKind: string) {
+  const text = body.trim();
+  if (text) return text;
+  if (attachmentKind === "image") return "عکس";
+  if (attachmentKind === "pdf") return "فایل PDF";
+  return "";
+}
+
+function attachmentDto(row: {
+  attachmentId: string;
+  attachmentKind: string;
+  attachmentName: string;
+  attachmentBytes: number;
+}): ChatAttachmentDto | null {
+  if (!row.attachmentId) return null;
+  if (row.attachmentKind !== "image" && row.attachmentKind !== "pdf") return null;
+  return {
+    id: row.attachmentId,
+    kind: row.attachmentKind,
+    name: row.attachmentName || (row.attachmentKind === "pdf" ? "file.pdf" : "photo.jpg"),
+    bytes: row.attachmentBytes,
+  };
 }
 
 function allowSend(actor: ChatActor) {
@@ -136,10 +169,10 @@ export async function listChatThreads(actor: ChatActor): Promise<ChatThreadDto[]
       where: { threadId: { in: ids } },
       orderBy: { createdAt: "desc" },
       distinct: ["threadId"],
-      select: { threadId: true, body: true, senderKind: true },
+      select: { threadId: true, body: true, senderKind: true, attachmentKind: true },
     });
     for (const row of latest) {
-      previews.set(row.threadId, row.body);
+      previews.set(row.threadId, previewText(row.body, row.attachmentKind));
       fromPatient.set(row.threadId, row.senderKind === "patient");
     }
 
@@ -212,6 +245,7 @@ export async function readChatThread(actor: ChatActor, threadId: string) {
       senderName,
       mine,
       createdAt: row.createdAt.toISOString(),
+      attachment: attachmentDto(row),
     };
   });
 
@@ -232,23 +266,24 @@ export async function readChatThread(actor: ChatActor, threadId: string) {
   };
 }
 
-export async function sendChatMessage(actor: ChatActor, threadId: string, raw: unknown) {
-  const parsed = cleanBody(raw);
-  if ("error" in parsed) return { error: parsed.error, status: 400 } as const;
-  if (!allowSend(actor)) {
-    return { error: "چند لحظه صبر کنید و دوباره بفرستید.", status: 429 } as const;
-  }
-  const thread = await threadFor(actor, threadId);
-  if (!thread) return { error: "گفتگو پیدا نشد.", status: 404 } as const;
-
+async function persistChatMessage(
+  actor: ChatActor,
+  threadId: string,
+  body: string,
+  stored: StoredChatFile | null
+) {
   await prisma.$transaction([
     prisma.chatMessage.create({
       data: {
         threadId,
-        body: parsed.body,
+        body,
         senderKind: actor.kind,
         patientId: actor.kind === "patient" ? actor.id : null,
         staffName: actor.kind === "staff" ? actor.name : "",
+        attachmentId: stored?.id ?? "",
+        attachmentKind: stored?.kind ?? "",
+        attachmentName: stored?.name ?? "",
+        attachmentBytes: stored?.bytes ?? 0,
       },
     }),
     prisma.chatThread.update({
@@ -261,8 +296,70 @@ export async function sendChatMessage(actor: ChatActor, threadId: string, raw: u
       update: { readAt: new Date() },
     }),
   ]);
+}
+
+export async function sendChatMessage(
+  actor: ChatActor,
+  threadId: string,
+  raw: unknown,
+  upload?: File | null
+) {
+  const parsed = cleanBody(raw, Boolean(upload));
+  if ("error" in parsed) return { error: parsed.error, status: 400 } as const;
+  if (!parsed.body && !upload) return { error: "پیام خالی است.", status: 400 } as const;
+  if (!allowSend(actor)) {
+    return { error: "چند لحظه صبر کنید و دوباره بفرستید.", status: 429 } as const;
+  }
+  const thread = await threadFor(actor, threadId);
+  if (!thread) return { error: "گفتگو پیدا نشد.", status: 404 } as const;
+
+  let stored: StoredChatFile | null = null;
+  if (upload) {
+    const prepared = await prepareChatUpload(upload);
+    if ("error" in prepared) return { error: prepared.error, status: 400 } as const;
+    const room = await makeRoomForChatFile(prepared.file.bytes);
+    if (!room) {
+      return { error: "فضای فایل‌های گفتگو پر است. بعداً دوباره بفرستید.", status: 507 } as const;
+    }
+    try {
+      await writeChatFile(prepared.file, prepared.data);
+    } catch {
+      return { error: "فایل ذخیره نشد.", status: 500 } as const;
+    }
+    stored = prepared.file;
+  }
+
+  try {
+    await persistChatMessage(actor, threadId, parsed.body, stored);
+  } catch (error) {
+    if (stored) await removeChatFile(stored.id, stored.kind);
+    throw error;
+  }
 
   return { ok: true } as const;
+}
+
+export async function readChatAttachment(actor: ChatActor, attachmentId: string) {
+  if (!/^[a-f0-9]{24}$/.test(attachmentId)) return null;
+  const message = await prisma.chatMessage.findFirst({
+    where: { attachmentId },
+    select: {
+      threadId: true,
+      attachmentId: true,
+      attachmentKind: true,
+      attachmentName: true,
+    },
+  });
+  if (!message?.attachmentId) return null;
+  const thread = await threadFor(actor, message.threadId);
+  if (!thread) return null;
+  const bytes = await readChatFileBytes(message.attachmentId, message.attachmentKind);
+  if (!bytes) return null;
+  return {
+    bytes,
+    kind: message.attachmentKind === "pdf" ? "pdf" : "image",
+    name: message.attachmentName || (message.attachmentKind === "pdf" ? "file.pdf" : "photo.jpg"),
+  } as const;
 }
 
 export async function openDirectThread(patientId: string) {

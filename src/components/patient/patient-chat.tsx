@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, MessageCircle, Send, Users } from "lucide-react";
+import { ChatAttachmentView } from "@/components/chat/chat-attachment";
+import { ChatFilePicker } from "@/components/chat/chat-file-picker";
 import { chatTime } from "@/lib/chat-format";
 import { CHAT_ROLE_HEADER, type ChatMessageDto, type ChatThreadDto } from "@/lib/chat-types";
+import { prepareChatFile } from "@/lib/compress-chat";
 
 function chatFetch(url: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
@@ -25,6 +28,7 @@ export function PatientChatScreen() {
   const [openThread, setOpenThread] = useState<OpenThread | null>(null);
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
   const [draft, setDraft] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -65,6 +69,11 @@ export function PatientChatScreen() {
   }, [loadThreads]);
 
   useEffect(() => {
+    setFile(null);
+    setDraft("");
+  }, [openId]);
+
+  useEffect(() => {
     if (!openId) return;
     void loadMessages(openId);
     const timer = window.setInterval(() => loadMessages(openId), 4000);
@@ -75,16 +84,28 @@ export function PatientChatScreen() {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [messages, openId]);
 
+  async function chooseFile(next: File) {
+    setError("");
+    try {
+      setFile(await prepareChatFile(next));
+    } catch (reason) {
+      setFile(null);
+      setError(reason instanceof Error ? reason.message : "فایل آماده نشد.");
+    }
+  }
+
   async function send() {
     if (!openId || sending) return;
     const body = draft.trim();
-    if (!body) return;
+    if (!body && !file) return;
     setSending(true);
     setError("");
+    const payload = new FormData();
+    payload.set("body", body);
+    if (file) payload.set("file", file);
     const res = await chatFetch(`/api/chat/threads/${openId}/messages`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body }),
+      body: payload,
     });
     setSending(false);
     if (!res.ok) {
@@ -93,12 +114,13 @@ export function PatientChatScreen() {
       return;
     }
     setDraft("");
+    setFile(null);
     await loadMessages(openId);
     await loadThreads();
   }
 
   return (
-    <div className="mx-auto flex min-h-[100svh] w-full max-w-[430px] flex-col bg-[#E7F0EA] text-[#14352A]">
+    <div className="mx-auto flex h-[100svh] w-full max-w-[430px] flex-col overflow-hidden bg-[#E7F0EA] text-[#14352A]">
       {openId && openThread ? (
         <>
           <header className="sticky top-0 z-20 flex items-center gap-3 bg-[#14352A] px-3 py-3 text-white">
@@ -119,7 +141,7 @@ export function PatientChatScreen() {
               </p>
             </div>
           </header>
-          <div ref={scroller} className="flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-4">
+          <div ref={scroller} data-chat-scroll className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-4">
             {messages.length === 0 ? (
               <p className="m-auto rounded-2xl bg-white/80 px-4 py-3 text-center text-sm text-[#14352A]/70">
                 هنوز پیامی نیست. سلام کنید.
@@ -139,7 +161,12 @@ export function PatientChatScreen() {
                       {message.senderName}
                     </p>
                   ) : null}
-                  <p className="whitespace-pre-wrap text-sm leading-6">{message.body}</p>
+                  {message.attachment ? (
+                    <ChatAttachmentView attachment={message.attachment} mine={message.mine} />
+                  ) : null}
+                  {message.body ? (
+                    <p className="whitespace-pre-wrap text-sm leading-6">{message.body}</p>
+                  ) : null}
                   <p
                     className={
                       message.mine
@@ -155,18 +182,25 @@ export function PatientChatScreen() {
           </div>
           {error ? <p className="px-4 text-center text-xs text-[#9B2C2C]">{error}</p> : null}
           <form
-            className="sticky bottom-0 flex items-end gap-2 bg-[#E7F0EA] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
+            className="flex flex-wrap items-end gap-2 bg-[#E7F0EA] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
             onSubmit={(event) => {
               event.preventDefault();
               void send();
             }}
           >
+            <ChatFilePicker
+              file={file}
+              disabled={sending}
+              tone="patient"
+              onFile={(next) => void chooseFile(next)}
+              onClear={() => setFile(null)}
+            />
             <textarea
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               rows={1}
               placeholder="پیام بنویسید"
-              className="max-h-28 min-h-11 flex-1 resize-none rounded-3xl border border-[#14352A]/10 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#14352A]/40"
+              className="max-h-28 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-[#14352A]/10 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#14352A]/40"
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
@@ -176,7 +210,7 @@ export function PatientChatScreen() {
             />
             <button
               type="submit"
-              disabled={sending || !draft.trim()}
+              disabled={sending || (!draft.trim() && !file)}
               className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#14352A] text-white disabled:opacity-40"
               aria-label="ارسال"
             >
